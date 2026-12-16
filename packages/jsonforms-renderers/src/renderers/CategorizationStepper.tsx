@@ -76,11 +76,13 @@ const EditableStepper = ({ uischema, schema, path, renderers, cells, enabled }: 
   // The review step comes after the last Category.
   const lastStep = count
 
-  // The form's own errors, whatever the validation mode shows: JSON Forms'
-  // and any the host added. The stepper adds no checks of its own.
+  // The form's own errors, whatever the validation mode shows: JSON Forms',
+  // any the host added to them, and the host's own (FormStepsProvider's
+  // `errors`). The stepper adds no checks of its own.
+  const hostErrors = host?.errors
   const errors = useMemo<FormError[]>(
-    () => [...(core?.errors ?? []), ...(core?.additionalErrors ?? [])],
-    [core?.errors, core?.additionalErrors],
+    () => [...(core?.errors ?? []), ...(core?.additionalErrors ?? []), ...(hostErrors ?? [])],
+    [core?.errors, core?.additionalErrors, hostErrors],
   )
   const problems: StepProblem[][] = useMemo(
     () =>
@@ -111,6 +113,21 @@ const EditableStepper = ({ uischema, schema, path, renderers, cells, enabled }: 
   // A rule can hide a step after the trader has moved past it.
   const step = Math.min(current, lastStep)
   const onReview = step === lastStep
+  // The step whose Continue waits for the host's checks (`pending`). It goes
+  // on only if that step is still on screen when they answer.
+  const [waitingOn, setWaitingOn] = useState<number | null>(null)
+  const hostPending = host?.pending === true
+  const resumeContinue = useEffectEvent(() => {
+    setWaitingOn(null)
+    if (waitingOn === step) next()
+  })
+  useEffect(() => {
+    if (waitingOn === null || hostPending) return
+    // From a timer callback, not the effect itself, so the step change it can
+    // make isn't a state update inside the effect.
+    const timer = setTimeout(resumeContinue, 0)
+    return () => clearTimeout(timer)
+  }, [waitingOn, hostPending])
 
   const notifyHost = useEffectEvent(() => host?.onStepChange?.({ step, count, last: step === lastStep }))
   useEffect(() => {
@@ -144,7 +161,11 @@ const EditableStepper = ({ uischema, schema, path, renderers, cells, enabled }: 
     setCurrent(index)
   }
 
-  const next = () => {
+  function next() {
+    if (hostPending) {
+      setWaitingOn(step)
+      return
+    }
     if (problems[step]?.length) {
       setAttempted((prev) => new Set(prev).add(step))
       host?.onInvalidStep?.()
@@ -346,12 +367,17 @@ const EditableStepper = ({ uischema, schema, path, renderers, cells, enabled }: 
           )}
           <Box flexGrow="1" />
           {host?.actions}
-          {step < lastStep && (
-            <Button type="button" size="3" onClick={next}>
-              {t('continue')}
-              <ChevronRightIcon />
-            </Button>
-          )}
+          {step < lastStep &&
+            (waitingOn === step ? (
+              <Button type="button" size="3" disabled>
+                {t('checking')}
+              </Button>
+            ) : (
+              <Button type="button" size="3" onClick={next}>
+                {t('continue')}
+                <ChevronRightIcon />
+              </Button>
+            ))}
         </Flex>
       </Box>
     </Flex>

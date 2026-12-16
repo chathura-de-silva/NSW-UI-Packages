@@ -10,6 +10,7 @@ import { formatMessage } from './messages'
 export const STEPPER_MESSAGES = {
   back: 'Back',
   continue: 'Continue',
+  checking: 'Checking…',
   stepOf: 'Step {step} of {total}',
   review: 'Review and Submit',
   navLabel: 'Form steps',

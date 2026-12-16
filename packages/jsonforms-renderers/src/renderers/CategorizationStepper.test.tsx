@@ -8,9 +8,13 @@ import type { JsonSchema, UISchemaElement } from '@jsonforms/core'
 import { radixRenderers } from './index'
 import { FormStepsProvider } from '../contexts/FormStepsContext'
 import type { FormStepState } from '../contexts/formSteps'
+import type { FormError } from '../utils/steps'
 import type { ReactNode } from 'react'
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+})
 
 // jsdom has no ResizeObserver; the read-only contents list's "Jump to section"
 // Select mounts one through Radix's internal ScrollArea.
@@ -50,16 +54,26 @@ function Form({
   onStepChange,
   onInvalidStep,
   actions,
+  errors,
+  pending,
 }: {
   uischema: unknown
   data: Record<string, unknown>
   onStepChange?: (s: FormStepState) => void
   onInvalidStep?: () => void
   actions?: ReactNode
+  errors?: FormError[]
+  pending?: boolean
 }) {
   return (
     <Theme>
-      <FormStepsProvider onStepChange={onStepChange} onInvalidStep={onInvalidStep} actions={actions}>
+      <FormStepsProvider
+        onStepChange={onStepChange}
+        onInvalidStep={onInvalidStep}
+        actions={actions}
+        errors={errors}
+        pending={pending}
+      >
         <JsonForms schema={schema} uischema={uischema as UISchemaElement} data={data} renderers={radixRenderers} />
       </FormStepsProvider>
     </Theme>
@@ -158,6 +172,107 @@ describe('Categorization stepper', () => {
     fireEvent.click(continueButton())
 
     expect(nav().textContent).toContain('Done')
+  })
+
+  // An error from a check of the host's own, on the consignee field.
+  const consigneeError = {
+    instancePath: '/consignee',
+    schemaPath: '#/properties/consignee/x-check',
+    keyword: 'x-check',
+    params: {},
+    message: 'Not a known consignee.',
+  } as FormError
+
+  it("refuses Continue for the host's own errors, without showing them on the field", () => {
+    const onInvalidStep = vi.fn()
+    render(
+      <Form
+        uischema={stepper()}
+        data={{ exporter: 'A', consignee: 'Nobody', vessel: 'V' }}
+        onInvalidStep={onInvalidStep}
+        errors={[consigneeError]}
+      />,
+    )
+
+    fireEvent.click(continueButton())
+
+    expect(shownInput('Consignee name')).toBe(true)
+    expect(screen.getByRole('button', { name: 'Consignee name' })).toBeTruthy()
+    expect(screen.queryByText('Not a known consignee.')).toBeNull()
+    expect(onInvalidStep).toHaveBeenCalledOnce()
+    expect(screen.getByRole('navigation', { name: 'Form steps' }).textContent).toContain('1 to fix')
+  })
+
+  it("counts a field once when the host's error is also one of the form's", () => {
+    render(
+      <Theme>
+        <FormStepsProvider errors={[{ ...consigneeError, instancePath: '/exporter' }]}>
+          <JsonForms schema={schema} uischema={stepper() as UISchemaElement} data={{}} renderers={radixRenderers} />
+        </FormStepsProvider>
+      </Theme>,
+    )
+
+    fireEvent.click(continueButton())
+
+    expect(screen.getAllByRole('button', { name: 'Exporter name' })).toHaveLength(1)
+    expect(screen.getByTestId('step-error-count').textContent).toBe('1')
+  })
+
+  it("waits for the host's checks, then moves on", () => {
+    vi.useFakeTimers()
+    const data = { exporter: 'A', vessel: 'V' }
+    const { rerender } = render(<Form uischema={stepper()} data={data} pending />)
+
+    fireEvent.click(continueButton())
+
+    const checking = screen.getByRole('button', { name: 'Checking…' })
+    expect(checking.hasAttribute('disabled')).toBe(true)
+    expect(shownInput('Exporter name')).toBe(true)
+
+    rerender(<Form uischema={stepper()} data={data} pending={false} />)
+    act(() => {
+      vi.runAllTimers()
+    })
+
+    expect(shownInput('Vessel name')).toBe(true)
+  })
+
+  it("waits for the host's checks, then refuses when they found an error", () => {
+    vi.useFakeTimers()
+    const onInvalidStep = vi.fn()
+    const data = { exporter: 'A', consignee: 'Nobody', vessel: 'V' }
+    const { rerender } = render(<Form uischema={stepper()} data={data} onInvalidStep={onInvalidStep} pending />)
+
+    fireEvent.click(continueButton())
+    rerender(
+      <Form uischema={stepper()} data={data} onInvalidStep={onInvalidStep} pending={false} errors={[consigneeError]} />,
+    )
+    act(() => {
+      vi.runAllTimers()
+    })
+
+    expect(shownInput('Consignee name')).toBe(true)
+    expect(screen.getByRole('button', { name: 'Consignee name' })).toBeTruthy()
+    expect(onInvalidStep).toHaveBeenCalledOnce()
+    expect(continueButton()).toBeTruthy()
+  })
+
+  it('drops a waiting Continue when the trader leaves the step', () => {
+    vi.useFakeTimers()
+    const data = { exporter: 'A', vessel: 'V' }
+    const { rerender } = render(<Form uischema={stepper()} data={data} />)
+    fireEvent.click(continueButton())
+    rerender(<Form uischema={stepper()} data={data} pending />)
+
+    fireEvent.click(continueButton())
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+    rerender(<Form uischema={stepper()} data={data} pending={false} />)
+    act(() => {
+      vi.runAllTimers()
+    })
+
+    expect(shownInput('Exporter name')).toBe(true)
+    expect(continueButton()).toBeTruthy()
   })
 
   it('counts what is left to fix on a step in the list', () => {

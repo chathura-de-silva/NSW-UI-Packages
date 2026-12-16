@@ -14,7 +14,7 @@ A `Categorization` renders as tabs by default. With `options.variant: "stepper"`
 ```
 
 - A step list at the side notes each step: **Done**, "2 items added", "4 fields", or a red count of what is left to fix. On narrow screens, "Step 2 of 5" sits above the step instead.
-- **Continue** looks only at the step on screen. If the form's errors (JSON Forms' own, whatever the validation mode shows, plus the host's `additionalErrors`) point at a control there, the step does not change and a summary links to those fields. The stepper adds no checks of its own: a rule such as "a required field may not be blank" belongs in the schema, the controls or the host's `additionalErrors`.
+- **Continue** looks only at the step on screen. If the form's errors (JSON Forms' own, whatever the validation mode shows, plus the host's `additionalErrors` and `errors`) point at a control there, the step does not change and a summary links to those fields. The stepper adds no checks of its own: a rule such as "a required field may not be blank" belongs in the schema, the controls or the host's `additionalErrors`.
 - The last step, **Review and Submit**, shows every step read-only, each with an **Edit** button. It and the read-only form carry `data-form-review`, so the host can style read-only values as plain answers.
 - A Category's `options.description` shows under its title. A Category hidden by its `rule` drops out of the steps.
 - Every step stays mounted while off screen, so controls that write from effects (computed fields, spreadsheet sources, clearing a hidden field) behave as on a single-page form.
@@ -44,6 +44,8 @@ const [onLastStep, setOnLastStep] = useState(() => !isStepperUiSchema(uiSchema))
 - `onStepChange({ step, count, last })` fires on mount and on every step change; `last` is true on the review step. Offer the submit button only then.
 - `onInvalidStep()` fires when Continue is refused. A host that renders with `validationMode="ValidateAndHide"` can switch to `ValidateAndShow` here, so the fields turn red too.
 - `actions` is shown in the stepper's footer, between **Back** and **Continue**, so the form has one row of buttons. Pass **Save as draft** (on every step) and submit (on the last) here.
+- `errors` are the host's own errors, shaped like AJV's (`instancePath`, `keyword`, `message`, …), from checks JSON Forms doesn't run. Continue counts them as it counts JSON Forms' errors: they refuse it, and they're listed in the step's summary and noted as left to fix. The stepper doesn't show them on the fields. To have the fields show them the way JSON Forms shows its own, pass them to `<JsonForms additionalErrors>` once `onInvalidStep` has fired: `additionalErrors` are shown at once, whatever the validation mode.
+- `pending` is true while the host's checks haven't answered. Continue pressed meanwhile reads **Checking…** and is disabled, then moves on or is refused once `pending` is false. It's dropped if the trader leaves the step first.
 - `contentsLinks` (`{ label, targetId }[]`) ends a read-only form's contents list with links to other parts of the host's page, such as a form to fill in below the one being read. Each scrolls to the element with that id and focuses its heading.
 
 ## Translation

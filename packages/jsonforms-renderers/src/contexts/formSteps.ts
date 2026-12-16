@@ -1,4 +1,5 @@
 import { createContext, useContext, type ReactNode } from 'react'
+import type { FormError } from '../utils/steps'
 
 /**
  * Contract between a stepper form (a Categorization with
@@ -26,6 +27,19 @@ export interface FormStepsContextValue {
   actions?: ReactNode
   /** Continue was pressed on a step that still has errors. */
   onInvalidStep?: () => void
+  /**
+   * The host's own errors, shaped like AJV's, from checks JSON Forms doesn't
+   * run. Continue counts them as it counts JSON Forms' errors, in what it
+   * refuses, lists and notes as left to fix. The stepper doesn't show them on
+   * the fields: a host that wants them there passes them to JSON Forms too,
+   * such as through `additionalErrors` once Continue has been refused.
+   */
+  errors?: FormError[]
+  /**
+   * True while the host's checks haven't answered. Continue pressed meanwhile
+   * waits, then moves on or is refused once it's false.
+   */
+  pending?: boolean
   /**
    * Entries a read-only stepper's contents list ends with, for other parts of
    * the host's page (such as a form to fill in below the one being read). Each
